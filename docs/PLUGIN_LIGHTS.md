@@ -44,6 +44,10 @@ Jede Aktion hat die Felder **Lampenart** (Elgato, Philips Hue, WLED) und **IP-Ad
 stattdessen **Lampe oder Raum** aus einer Liste, die das Plugin von der Bridge holt. Ein Raum schaltet alle Lampen darin
 gemeinsam. Hue-Szenen wählst du ebenfalls aus einer Liste; sie gehören zu einem Raum.
 
+WLED merkt sich vor dem ersten Preset den bisherigen Zustand (Helligkeit, Farben, Effekt). Schaltest du den Strip danach
+mit **Ein/Aus** oder **Helligkeit** aus und wieder ein, kehrt er zu diesem Zustand zurück statt zum Preset. Der Zustand
+liegt nur im Speicher; nach einem Neustart des Plugins schaltet die Taste einfach ein.
+
 Die Taste bzw. der Drehregler zeigt den Zustand der Lampe. Alle 5 Sekunden wird der Zustand der sichtbaren Tasten
 gelesen, damit Änderungen aus anderen Apps erscheinen. Beim Drehen ändert sich der Wert sofort auf dem Display; die Lampe
 bekommt höchstens alle 100 ms einen neuen Wert, damit sie nicht ruckelt. Ist ein Gerät nicht erreichbar, zeigt die Taste

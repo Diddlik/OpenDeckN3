@@ -98,8 +98,13 @@ enum Write {
     Power(bool),
     Brightness(u32),
     Kelvin(u32),
-    Scene { group: String, id: String },
+    Scene {
+        group: String,
+        id: String,
+    },
     Preset(u32),
+    /// WLED state saved before a preset; switched on again.
+    Restore(Value),
 }
 
 /// One HTTP request to a device.
@@ -113,6 +118,8 @@ enum Msg {
     Host(Value),
     /// `None`: the device did not answer.
     Read(Target, Option<Lamp>),
+    /// WLED state read just before a preset was played.
+    Saved(Target, Value),
     Done(String),
     Failed(String, String),
     Paired(anyhow::Result<String>),
@@ -130,6 +137,8 @@ struct Plugin {
     reading: HashSet<Target>,
     /// Dial changes waiting for the next tick; the latest value per key wins.
     pending: HashMap<String, (Target, Write)>,
+    /// WLED state from before the first preset; the next switch-on restores it.
+    saved: HashMap<Target, Value>,
     ticks: u64,
 }
 
@@ -145,6 +154,7 @@ impl Plugin {
             lamps: HashMap::new(),
             reading: HashSet::new(),
             pending: HashMap::new(),
+            saved: HashMap::new(),
             ticks: 0,
         }
     }
@@ -319,7 +329,8 @@ impl Plugin {
         let lamp = self.lamps.entry(target.clone()).or_default();
         lamp.on = !lamp.on;
         lamp.online = true;
-        let write = Write::Power(lamp.on);
+        let restore = lamp.on.then(|| self.saved.remove(&target)).flatten();
+        let write = restore.map_or(Write::Power(lamp.on), Write::Restore);
         Ok((target, write))
     }
 
@@ -399,7 +410,15 @@ impl Plugin {
     fn send_in_background(&self, context: &str, target: Target, write: Write, flash: bool) {
         let (http, tx, context) = (self.http.clone(), self.tx.clone(), context.to_owned());
         let user = global_str(&self.global, "hueUser");
+        // Keep the state from before the first preset, so later presets still return to it.
+        let save = matches!(write, Write::Preset(_)) && !self.saved.contains_key(&target);
         tokio::spawn(async move {
+            if save
+                && let Ok(url) = state_url(&target, &user)
+                && let Ok(state) = get(&http, &target.host, &url).await
+            {
+                tx.send(Msg::Saved(target.clone(), state)).ok();
+            }
             let msg = match send(&http, &target, &user, &write).await {
                 Ok(()) if flash => Msg::Done(context),
                 Ok(()) => return,
@@ -423,6 +442,9 @@ impl Plugin {
         match msg {
             Msg::Host(msg) => self.on_host(msg),
             Msg::Read(target, lamp) => self.on_read(target, lamp),
+            Msg::Saved(target, state) => {
+                self.saved.entry(target).or_insert(state);
+            }
             Msg::Done(context) => self.host.ok(&context),
             Msg::Failed(context, error) => {
                 self.host.alert(&context);
@@ -509,7 +531,7 @@ fn elgato_command(target: &Target, write: &Write) -> anyhow::Result<Call> {
             "brightness": percent_to_device(Kind::Elgato, *percent),
         }),
         Write::Kelvin(kelvin) => json!({ "temperature": clamp_mired(ELGATO_MIRED, *kelvin) }),
-        Write::Scene { .. } | Write::Preset(_) => bail!(UNSUPPORTED),
+        Write::Scene { .. } | Write::Preset(_) | Write::Restore(_) => bail!(UNSUPPORTED),
     };
     Ok(Call {
         method: Method::PUT,
@@ -541,7 +563,7 @@ fn hue_command(target: &Target, user: &str, write: &Write) -> anyhow::Result<Cal
             "bri": percent_to_device(Kind::Hue, *percent),
         }),
         Write::Kelvin(kelvin) => json!({ "ct": clamp_mired(HUE_MIRED, *kelvin) }),
-        Write::Scene { .. } | Write::Preset(_) => bail!(UNSUPPORTED),
+        Write::Scene { .. } | Write::Preset(_) | Write::Restore(_) => bail!(UNSUPPORTED),
     };
     Ok(Call {
         method: Method::PUT,
@@ -558,6 +580,16 @@ fn wled_command(target: &Target, write: &Write) -> anyhow::Result<Call> {
             "bri": percent_to_device(Kind::Wled, *percent),
         }),
         Write::Preset(preset) => json!({ "ps": preset }),
+        // Only the light itself: preset, playlist and nightlight fields would start them again.
+        Write::Restore(state) => {
+            let mut body = json!({ "on": true });
+            for key in ["bri", "mainseg", "seg"] {
+                if let Some(value) = state.get(key) {
+                    body[key] = value.clone();
+                }
+            }
+            body
+        }
         Write::Kelvin(_) => bail!("WLED unterstützt keine Farbtemperatur"),
         Write::Scene { .. } => bail!(UNSUPPORTED),
     };
@@ -962,6 +994,17 @@ mod tests {
 
         let preset = command(&target(Kind::Wled, "10.0.0.7", ""), "", &Write::Preset(3)).unwrap();
         assert_eq!(preset.body, json!({ "ps": 3 }));
+
+        let restore = command(
+            &target(Kind::Wled, "10.0.0.7", ""),
+            "",
+            &Write::Restore(json!({ "on": false, "bri": 80, "ps": 3, "nl": { "on": true }, "seg": [{ "id": 0, "fx": 0 }] })),
+        )
+        .unwrap();
+        assert_eq!(
+            restore.body,
+            json!({ "on": true, "bri": 80, "seg": [{ "id": 0, "fx": 0 }] })
+        );
 
         assert!(
             command(
