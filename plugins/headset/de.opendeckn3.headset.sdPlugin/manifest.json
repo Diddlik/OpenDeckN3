@@ -1,0 +1,176 @@
+{
+  "UUID": "de.opendeckn3.headset",
+  "Name": "Headset",
+  "Author": "OpenDeckN3",
+  "Version": "0.1.0",
+  "Description": "Steuert ein Razer-Headset über HeadsetTray: Mikrofon stumm, Geräuschunterdrückung, Game/Chat-Balance, Mikrofonüberwachung, EQ-Preset und Akkustand.",
+  "Category": "Headset",
+  "Icon": "imgs/plugin",
+  "CodePathWin": "opendeckn3-headset.exe",
+  "OS": [
+    {
+      "Platform": "windows"
+    }
+  ],
+  "GlobalSettingsSchema": [
+    {
+      "type": "info",
+      "key": "status",
+      "label": "Status"
+    },
+    {
+      "type": "link",
+      "key": "download",
+      "label": "HeadsetTray herunterladen",
+      "url": "https://github.com/Diddlik/windows-headset-control/releases/latest"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "de.opendeckn3.headset.mute",
+      "Name": "Mikrofon stumm",
+      "Tooltip": "Schaltet das Mikrofon in Windows stumm oder wieder ein; leuchtet rot, solange es stumm ist – auch über den Schalter am Headset",
+      "Icon": "imgs/mic",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/mic"
+        },
+        {
+          "Image": "imgs/mic-off"
+        }
+      ]
+    },
+    {
+      "UUID": "de.opendeckn3.headset.noise",
+      "Name": "Geräuschunterdrückung",
+      "Tooltip": "Schaltet zwischen Aus, ANC und Umgebung um oder setzt einen Modus; leuchtet, solange ANC oder Umgebung an ist",
+      "Icon": "imgs/noise",
+      "Controllers": [
+        "Keypad",
+        "Encoder"
+      ],
+      "States": [
+        {
+          "Image": "imgs/noise"
+        },
+        {
+          "Image": "imgs/noise-on"
+        }
+      ],
+      "SettingsSchema": [
+        {
+          "type": "select",
+          "key": "mode",
+          "label": "Funktion",
+          "default": "cycle",
+          "options": [
+            [
+              "cycle",
+              "Weiterschalten (Aus → ANC → Umgebung)"
+            ],
+            [
+              "anc",
+              "ANC"
+            ],
+            [
+              "ambient",
+              "Umgebung"
+            ],
+            [
+              "off",
+              "Aus"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "UUID": "de.opendeckn3.headset.level",
+      "Name": "Game/Chat & Mithören",
+      "Tooltip": "Drehregler: Game/Chat-Balance oder Mikrofonüberwachung verstellen, Drücken setzt die Balance auf Mitte. Taste: ein Schritt",
+      "Icon": "imgs/level",
+      "Controllers": [
+        "Encoder",
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/level"
+        }
+      ],
+      "SettingsSchema": [
+        {
+          "type": "select",
+          "key": "parameter",
+          "label": "Einstellung",
+          "default": "gameChat",
+          "options": [
+            [
+              "gameChat",
+              "Game/Chat-Balance"
+            ],
+            [
+              "sidetone",
+              "Mikrofonüberwachung"
+            ]
+          ]
+        },
+        {
+          "type": "number",
+          "key": "step",
+          "label": "Schritt",
+          "default": 1,
+          "help": "Pro Raste bzw. pro Tastendruck; bei der Balance ist negativ Richtung Game."
+        }
+      ]
+    },
+    {
+      "UUID": "de.opendeckn3.headset.eq",
+      "Name": "EQ-Preset",
+      "Tooltip": "Wählt ein EQ-Preset oder schaltet zum nächsten; der Drehregler blättert durch die Presets",
+      "Icon": "imgs/eq",
+      "Controllers": [
+        "Keypad",
+        "Encoder"
+      ],
+      "States": [
+        {
+          "Image": "imgs/eq"
+        },
+        {
+          "Image": "imgs/eq-on"
+        }
+      ],
+      "SettingsSchema": [
+        {
+          "type": "select",
+          "key": "preset",
+          "label": "Preset",
+          "source": "presets",
+          "default": "next",
+          "help": "„Nächstes Preset“ oder ein festes; die Namen kommen vom Headset, HeadsetTray muss laufen."
+        }
+      ]
+    },
+    {
+      "UUID": "de.opendeckn3.headset.battery",
+      "Name": "Akku",
+      "Tooltip": "Zeigt den Akkustand; leuchtet rot bei 15 % oder weniger",
+      "Icon": "imgs/battery",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/battery"
+        },
+        {
+          "Image": "imgs/battery-low"
+        }
+      ]
+    }
+  ]
+}

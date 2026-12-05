@@ -145,6 +145,7 @@ Und das Beste: Jede Taste zeigt auf dem Display, was sie tut – mit dem echten 
 - [x] MIDI-Plugin: Noten, Controller-Werte und Programmwechsel für DAWs und Lightroom (MIDI2LR), mit Rückmeldung der DAW – Windows und Linux
 - [x] Spotify-Plugin: Titel gefällt mir, zur Playlist hinzufügen, Zufall und Wiederholen umschalten, Wiedergabe auf ein anderes Gerät verschieben – Windows und Linux
 - [x] AudioRouter-Plugin: Play/Stop, Session wechseln, Mikrofon-Privacy, Tools umschalten, Pegel per Drehregler, Aufnahme und Soundboard – Windows (Linux über das Netzwerk)
+- [x] Headset-Plugin: Mikrofon stumm, Geräuschunterdrückung, Game/Chat-Balance und Mikrofonüberwachung per Drehregler, EQ-Preset und Akkustand eines Razer-Headsets über [HeadsetTray](https://github.com/Diddlik/windows-headset-control) – Windows
 - [x] Mail-&-Kalender-Plugin: ungelesene Mails und dein nächster Termin – ein Druck und du bist im Meeting (Gmail, Google Kalender, Outlook …)
 - [ ] Multi-Aktionen und Ordner
 - [ ] Automatischer Profilwechsel je nach aktivem Programm

@@ -1,4 +1,4 @@
-// Renders the key images of the OBS, Home Assistant, mail & calendar, AudioSwitcher, HTTP, media, system monitor, mixer, VoiceMeeter, Twitch, YouTube, lights, MQTT, Teams, timer, GitHub, MIDI, Spotify and AudioRouter plugins (144×144 PNG).
+// Renders the key images of the OBS, Home Assistant, mail & calendar, AudioSwitcher, HTTP, media, system monitor, mixer, VoiceMeeter, Twitch, YouTube, lights, MQTT, Teams, timer, GitHub, MIDI, Spotify, AudioRouter and headset plugins (144×144 PNG).
 //
 // Usage: NODE_PATH=$(npm root -g) node tools/make-plugin-icons.cjs
 // Output: plugins/<name>/<uuid>.sdPlugin/imgs/<icon>.png
@@ -292,6 +292,23 @@ const AUDIOROUTER = {
   sound: icon(NOTE, false, AR),
 };
 
+// Headset: headphones in HeadsetTray green; mic red while muted, battery red when low.
+const HS = ['#0d2418', '#5fd38a'];
+const HS_ON = ['#1f7a45', '#ffffff'];
+const HEADPHONES = '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>';
+const WAVES = '<path d="M3 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M3 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".5"/><path d="M3 7c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".5"/>';
+const BALANCE = '<path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.5" fill="currentColor"/><circle cx="15" cy="16" r="2.5" fill="currentColor"/>';
+const EQ_BARS = '<path d="M5 20v-6M5 10V4M12 20v-9M12 7V4M19 20v-4M19 12V4"/><path d="M3 14h4M10 7h4M17 16h4"/>';
+const BATTERY = '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2"/><path d="M6 10v4M9 10v4"/>';
+const HEADSET = {
+  plugin: icon(HEADPHONES, false, HS),
+  mic: icon(AUDIO_MIC, false, HS), 'mic-off': icon(AUDIO_MIC_OFF, true, RED_ON),
+  noise: icon(WAVES, false, HS), 'noise-on': icon(WAVES, true, HS_ON),
+  level: icon(BALANCE, false, HS),
+  eq: icon(EQ_BARS, false, HS), 'eq-on': icon(EQ_BARS, true, HS_ON),
+  battery: icon(BATTERY, false, HS), 'battery-low': icon(BATTERY, true, RED_ON),
+};
+
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 144, height: 144 } });
@@ -312,7 +329,8 @@ const AUDIOROUTER = {
     ['plugins/github/de.opendeckn3.github.sdPlugin/imgs', GITHUB],
     ['plugins/midi/de.opendeckn3.midi.sdPlugin/imgs', MIDI_SET],
     ['plugins/spotify/de.opendeckn3.spotify.sdPlugin/imgs', SPOTIFY_SET],
-    ['plugins/audiorouter/de.opendeckn3.audiorouter.sdPlugin/imgs', AUDIOROUTER]]) {
+    ['plugins/audiorouter/de.opendeckn3.audiorouter.sdPlugin/imgs', AUDIOROUTER],
+    ['plugins/headset/de.opendeckn3.headset.sdPlugin/imgs', HEADSET]]) {
     const out = path.resolve(__dirname, '..', dir);
     fs.mkdirSync(out, { recursive: true });
     for (const [name, html] of Object.entries(set)) {
