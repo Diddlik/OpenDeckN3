@@ -42,7 +42,7 @@ flowchart LR
 | `n3-core` | Domänenmodell ohne I/O | `DeviceInfo`, `DeviceLayout`, `InputEvent`, `DeviceCommand`, `DeviceEvent`, `DeviceHandle`, `Profile`, `ActionInstance`, `SlotContext` |
 | `n3-driver` | Hardware: Modelltabelle, N3-Protokoll (über `mirajazz`), Hot-Plug, virtuelles Gerät | `models::SUPPORTED_MODELS`, `n3::process_input`, `run_hid_watcher`, `virtual_deck::run_virtual_device` |
 | `n3-plugin` | Plugin-Manifest, Protokoll, WebSocket-Server, Prozessverwaltung | `PluginHost`, `PluginManifest`, `InboundEvent`, `protocol::SlotRef` |
-| `n3-desktop` | Desktop-App (Tauri 2): Fenster mit `ui/index.html`, Tray, Autostart, Single-Instance; startet den Dienst im selben Prozess, Log nach `<config>/opendeckn3.log` | `main.rs` |
+| `n3-desktop` | Desktop-App (Tauri 2): Fenster mit `ui/index.html`, Tray, Autostart, Single-Instance; startet den Dienst im selben Prozess, Log nach `<config>/opendeckn3.log` (das des vorigen Laufs bleibt als `opendeckn3.prev.log`) | `main.rs` |
 | `n3-daemon` | Bibliothek (`run(Options, shutdown)`) + CLI `opendeckn3d`: verdrahtet alles, Router, Store, UI-API, eingebaute Aktionen, liefert die Weboberfläche aus | `App`, `Store`, `ApiCommand`, `ui_server` |
 
 ## Laufzeitmodell
@@ -64,12 +64,28 @@ der sie gestartet hat – auf einem gemeinsamen Thread-Pool kann das passieren. 
 Schleifen (`n3-driver/src/n3.rs`):
 
 1. **Leseschleife** – liest HID-Reports, übersetzt sie per `process_input` in `InputEvent`s.
-2. **Kommandoschleife** – setzt Bilder/Helligkeit und sendet alle 15 s ein Keep-Alive.
+2. **Kommandoschleife** – setzt Bilder/Helligkeit und sendet alle 15 s ein Keep-Alive. Wartende Kommandos fasst sie
+   vorher zum neuesten Stand je Taste zusammen.
 
 Endet eine der Schleifen mit Fehler (z. B. Gerät abgezogen) oder wird der Task abgebrochen,
 meldet der Task `Disconnected`. Der Watcher startet beim erneuten Anstecken einen neuen Task – und sucht
 zusätzlich alle 3 s nach Geräten, deren Verbindung ohne Abstecken abgebrochen ist, und verbindet sie neu.
 Ließ sich ein Gerät gar nicht öffnen (z. B. von der Hersteller-Software belegt), wartet er damit 10 s.
+
+Damit ein hängendes Gerät weder den Dienst blockiert noch bis zum Abstecken tot bleibt:
+
+- **Zeitlimits:** Öffnen, Initialisieren, Keep-Alive und jede Bildausgabe dürfen je 5 s dauern, das Abschalten 2 s. Danach
+  endet die Sitzung und der Watcher verbindet neu. Nur das Lesen hat kein Limit: Ein unbenutztes Deck sendet nichts, und
+  eine Abfrage, die den Eingabekanal prüft, ist im Protokoll nicht bekannt.
+- **Volle Warteschlange:** `DeviceHandle::send` wartet nie. Nimmt ein Gerät 256 Kommandos lang nichts ab, endet seine
+  Sitzung; nach dem Neuverbinden werden alle Tasten neu gezeichnet.
+- **Standby:** Liegen zwischen zwei Suchläufen des Watchers mindestens 30 s, war der Rechner im Standby. Dann verbindet er
+  alle Geräte neu, weil alte HID-Handles oft keine Eingaben mehr liefern.
+- **Sitzungen:** Jede Verbindung hat eine Sitzungs-ID (`DeviceHandle::session`). Die App ignoriert ein `Disconnected` mit
+  fremder ID. Der Watcher startet erst dann eine neue Sitzung, wenn der Thread der alten beendet ist.
+
+Hängt der Thread in einem Systemaufruf, meldet der Dienst das Gerät nach 15 s ab, kann es aber erst neu verbinden, wenn
+der Aufruf zurückkehrt (spätestens beim Abstecken). Das Log nennt in allen Fällen Geräte- und Sitzungs-ID.
 
 ## Datenfluss-Beispiele
 

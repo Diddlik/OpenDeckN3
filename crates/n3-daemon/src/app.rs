@@ -314,7 +314,17 @@ impl App {
                     tracing::error!(%err, "failed to set up device");
                 }
             }
-            DeviceEvent::Disconnected { device } => self.device_disconnected(&device).await,
+            DeviceEvent::Disconnected { device, session } => {
+                match self.devices.get(&device).map(|s| s.handle.session) {
+                    Some(current) if current == session => {
+                        tracing::info!(%device, session, "device disconnected");
+                        self.device_disconnected(&device).await;
+                    }
+                    current => {
+                        tracing::debug!(%device, session, ?current, "late disconnect ignored");
+                    }
+                }
+            }
             DeviceEvent::Input { device, event } => {
                 self.last_deck_input = Instant::now();
                 if self.idle_dimmed {
@@ -330,15 +340,15 @@ impl App {
 
     async fn device_connected(&mut self, handle: DeviceHandle) -> anyhow::Result<()> {
         let id = handle.info.id.clone();
+        // Its own disconnect event may still be on the way; this keeps the lock.
+        self.device_disconnected(&id).await;
         let config = self.store.load_device_config(&id)?;
         let profile = self.store.load_profile(&id, &config.active_profile)?;
         self.store.save_profile(&id, &profile)?;
 
-        handle
-            .send(DeviceCommand::SetBrightness(
-                self.shown_brightness(config.brightness),
-            ))
-            .await;
+        handle.send(DeviceCommand::SetBrightness(
+            self.shown_brightness(config.brightness),
+        ));
         let encoders = handle.info.layout.encoders as usize;
         let info = handle.info.clone();
         let locked = self.locked_away.remove(&id) && config.lock_key.is_some();
@@ -864,13 +874,10 @@ impl App {
             Some(url) => state.previews.insert(key, url.clone()),
             None => state.previews.remove(&key),
         };
-        state
-            .handle
-            .send(DeviceCommand::SetKeyImage {
-                key,
-                image: image.map(Arc::new),
-            })
-            .await;
+        state.handle.send(DeviceCommand::SetKeyImage {
+            key,
+            image: image.map(Arc::new),
+        });
         self.emit(json!({ "event": "keyImage", "device": device, "key": key, "image": preview }));
     }
 
@@ -888,7 +895,7 @@ impl App {
         for device in self.devices.keys().cloned().collect::<Vec<_>>() {
             let state = &self.devices[&device];
             let value = self.shown_brightness(state.config.brightness);
-            state.handle.send(DeviceCommand::SetBrightness(value)).await;
+            state.handle.send(DeviceCommand::SetBrightness(value));
             self.restore_screens(&device).await;
         }
     }
@@ -949,7 +956,7 @@ impl App {
         let value = value.min(100);
         let state = self.device_mut(device)?;
         state.config.brightness = value;
-        state.handle.send(DeviceCommand::SetBrightness(value)).await;
+        state.handle.send(DeviceCommand::SetBrightness(value));
         let config = state.config.clone();
         self.store.save_device_config(device, &config)?;
         self.emit(json!({ "event": "brightnessChanged", "device": device, "value": value }));
@@ -1864,6 +1871,94 @@ mod tests {
         assert!(app.devices[id].locked, "reconnecting keeps the lock");
         token.cancel();
         task.await.unwrap();
+    }
+
+    /// An app without devices, plus its device event channel.
+    async fn test_app(dir: &Path) -> (App, mpsc::Sender<DeviceEvent>, mpsc::Receiver<DeviceEvent>) {
+        let (plugin_tx, _) = mpsc::channel(16);
+        let plugins = PluginHost::start(0, plugin_tx).await.unwrap();
+        let (ui, _) = broadcast::channel(1024);
+        let (events, rx) = mpsc::channel(16);
+        let app = App::new(
+            Store::new(dir),
+            plugins,
+            ui,
+            events.clone(),
+            CancellationToken::new(),
+        );
+        (app, events, rx)
+    }
+
+    #[tokio::test]
+    async fn late_disconnect_does_not_evict_the_reconnected_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, events, mut rx) = test_app(dir.path()).await;
+        let id = n3_driver::virtual_deck::VIRTUAL_DEVICE_ID;
+        let token = CancellationToken::new();
+        let mut sessions = Vec::new();
+        for _ in 0..2 {
+            tokio::spawn(n3_driver::virtual_deck::run_virtual_device(
+                events.clone(),
+                token.clone(),
+            ));
+            app.on_device_event(rx.recv().await.unwrap()).await;
+            sessions.push(app.devices[id].handle.session);
+            if sessions.len() == 1 {
+                app.devices.get_mut(id).unwrap().locked = true;
+                app.set_lock_key(id, Some(0), 3).await.unwrap();
+            }
+        }
+        assert_ne!(sessions[0], sessions[1]);
+        assert!(app.devices[id].locked, "taking over keeps the lock");
+
+        let disconnected = |session| DeviceEvent::Disconnected {
+            device: id.into(),
+            session,
+        };
+        app.on_device_event(disconnected(sessions[0])).await;
+        assert_eq!(app.devices[id].handle.session, sessions[1]);
+        app.on_device_event(disconnected(sessions[1])).await;
+        assert!(app.devices.is_empty());
+        token.cancel();
+    }
+
+    #[tokio::test]
+    async fn stalled_device_does_not_block_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, events, mut rx) = test_app(dir.path()).await;
+        let id = n3_driver::virtual_deck::VIRTUAL_DEVICE_ID;
+        let task = tokio::spawn(n3_driver::virtual_deck::run_virtual_device(
+            events,
+            CancellationToken::new(),
+        ));
+        let DeviceEvent::Connected(handle) = rx.recv().await.unwrap() else {
+            panic!("expected a connect event");
+        };
+        task.abort();
+        // Same device, but nobody ever reads its commands.
+        let token = CancellationToken::new();
+        let session = n3_core::next_session_id();
+        let (stalled, _commands) = DeviceHandle::new(handle.info, session, token.clone());
+        app.on_device_event(DeviceEvent::Connected(stalled)).await;
+
+        app.idle_mode = crate::store::IdleMode::Digital;
+        app.set_idle_dimmed(true).await;
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !token.is_cancelled() {
+                app.on_clock_tick().await;
+            }
+            app.set_brightness(id, 40).await.unwrap();
+            let mut ui = app.ui.subscribe();
+            app.on_device_event(DeviceEvent::Input {
+                device: id.into(),
+                event: InputEvent::KeyDown { key: 1 },
+            })
+            .await;
+            let events: Vec<_> = std::iter::from_fn(|| ui.try_recv().ok()).collect();
+            assert!(events.iter().any(|e| e["event"] == "input"));
+        })
+        .await
+        .expect("the app must not wait for the device");
     }
 
     #[test]

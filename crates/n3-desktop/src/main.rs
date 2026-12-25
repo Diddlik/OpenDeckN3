@@ -11,7 +11,7 @@ mod updater;
 
 use std::{
     fs::File,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -35,6 +35,8 @@ use tracing_subscriber::EnvFilter;
 /// Passed by the autostart entry: start in the tray without showing the window.
 const HIDDEN_ARG: &str = "--hidden";
 const LOG_FILE: &str = "opendeckn3.log";
+/// Log of the previous run, so a restart does not erase what led to it.
+const PREVIOUS_LOG_FILE: &str = "opendeckn3.prev.log";
 
 struct Service {
     config_dir: PathBuf,
@@ -198,11 +200,19 @@ async fn save_file_as(
     Ok(true)
 }
 
-/// Without a console, logs go to `<config>/opendeckn3.log` (overwritten per start).
-fn init_logging(config_dir: &std::path::Path) {
+/// Starts a new log and keeps the one of the previous run.
+fn create_log(config_dir: &Path) -> std::io::Result<File> {
+    let path = config_dir.join(LOG_FILE);
+    std::fs::rename(&path, config_dir.join(PREVIOUS_LOG_FILE)).ok();
+    // Appends, so the old log also survives if it could not be renamed.
+    File::options().create(true).append(true).open(path)
+}
+
+/// Without a console, logs go to `<config>/opendeckn3.log` (new file per start).
+fn init_logging(config_dir: &Path) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     std::fs::create_dir_all(config_dir).ok();
-    match File::create(config_dir.join(LOG_FILE)) {
+    match create_log(config_dir) {
         Ok(file) => tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_ansi(false)
@@ -270,11 +280,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     let config_dir = n3_daemon::default_config_dir().expect("no config directory");
-    init_logging(&config_dir);
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        "OpenDeckN3 desktop starting"
-    );
 
     tauri::Builder::default()
         // Must be registered first: a second start only focuses the window.
@@ -303,6 +308,13 @@ fn main() {
             update_install
         ])
         .setup(move |app| {
+            // Not earlier: a second start, which exits in the single-instance
+            // plugin, would rotate the log of the running app away.
+            init_logging(&config_dir);
+            tracing::info!(
+                version = env!("CARGO_PKG_VERSION"),
+                "OpenDeckN3 desktop starting"
+            );
             let task = start_service(app, config_dir.clone());
             if let Ok(mut slot) = app.state::<Service>().task.lock() {
                 *slot = task;
@@ -329,4 +341,21 @@ fn main() {
                 tauri::async_runtime::block_on(stop_service(app));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn log_of_the_previous_run_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for run in ["first", "second", "third"] {
+            write!(create_log(dir.path()).unwrap(), "{run}").unwrap();
+        }
+        let read = |name| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read(LOG_FILE), "third");
+        assert_eq!(read(PREVIOUS_LOG_FILE), "second");
+    }
 }

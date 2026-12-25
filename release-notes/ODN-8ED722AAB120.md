@@ -1,0 +1,1 @@
+- A deck that stops responding, for example after standby, now reconnects by itself in more cases, so you should rarely have to unplug it.
