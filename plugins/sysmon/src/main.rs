@@ -221,7 +221,7 @@ impl Sampler {
 }
 
 fn percent(used: u64, total: u64) -> Option<f64> {
-    (total > 0).then(|| used as f64 / total as f64 * 100.0)
+    (total > 0).then_some(used as f64 / total as f64 * 100.0)
 }
 
 /// Temperature sensors that belong to the CPU; other sensors are skipped.
