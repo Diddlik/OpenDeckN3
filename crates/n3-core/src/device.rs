@@ -1,8 +1,12 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use image::DynamicImage;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 /// Physical layout of a device as exposed to profiles, plugins and the UI.
 ///
@@ -92,25 +96,77 @@ pub enum DeviceCommand {
 #[derive(Debug)]
 pub enum DeviceEvent {
     Connected(DeviceHandle),
-    Disconnected { device: String },
-    Input { device: String, event: InputEvent },
+    /// `session` tells a late event of an old connection from the current one.
+    Disconnected {
+        device: String,
+        session: u64,
+    },
+    Input {
+        device: String,
+        event: InputEvent,
+    },
 }
+
+/// Id of one connection of a device, unique within this process.
+pub fn next_session_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Commands a device may lag behind. Drivers take everything queued at once,
+/// so only a device that stopped responding fills it.
+const COMMAND_QUEUE: usize = 256;
 
 /// Handle to a running device task. Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct DeviceHandle {
     pub info: DeviceInfo,
+    pub session: u64,
     commands: mpsc::Sender<DeviceCommand>,
+    /// Ends the device session.
+    token: CancellationToken,
 }
 
 impl DeviceHandle {
-    pub fn new(info: DeviceInfo, commands: mpsc::Sender<DeviceCommand>) -> Self {
-        Self { info, commands }
+    /// Returns the handle and the driver's end of the command queue. `token`
+    /// must end the session when cancelled.
+    pub fn new(
+        info: DeviceInfo,
+        session: u64,
+        token: CancellationToken,
+    ) -> (Self, mpsc::Receiver<DeviceCommand>) {
+        let (commands, receiver) = mpsc::channel(COMMAND_QUEUE);
+        let handle = Self {
+            info,
+            session,
+            commands,
+            token,
+        };
+        (handle, receiver)
     }
 
-    /// Queues a command for the device. Returns `false` if the device is gone.
-    pub async fn send(&self, command: DeviceCommand) -> bool {
-        self.commands.send(command).await.is_ok()
+    /// Queues a command for the device without ever waiting for it: the caller
+    /// is the daemon's main loop. Returns `false` if the device is gone.
+    ///
+    /// A full queue ends the session. Dropping single commands would leave
+    /// outdated images on the keys; the reconnect redraws all of them.
+    pub fn send(&self, command: DeviceCommand) -> bool {
+        if self.token.is_cancelled() {
+            return false;
+        }
+        match self.commands.try_send(command) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                tracing::warn!(
+                    id = %self.info.id,
+                    session = self.session,
+                    "device does not take commands any more, reconnecting"
+                );
+                self.token.cancel();
+                false
+            }
+        }
     }
 }
 
@@ -133,5 +189,35 @@ mod tests {
         assert_eq!(layout.key_coordinates(8), Coordinates { column: 2, row: 2 });
         assert!(layout.has_display(5));
         assert!(!layout.has_display(6));
+    }
+
+    #[test]
+    fn full_queue_ends_the_session_instead_of_blocking() {
+        let info = DeviceInfo {
+            id: "n3-1".into(),
+            name: "N3".into(),
+            vendor_id: 0,
+            product_id: 0,
+            serial: "1".into(),
+            firmware: None,
+            virtual_device: false,
+            layout: DeviceLayout {
+                rows: 3,
+                columns: 3,
+                keys: 9,
+                display_keys: 6,
+                encoders: 3,
+                key_image_size: (64, 64),
+            },
+        };
+        let token = CancellationToken::new();
+        let (handle, _stalled) = DeviceHandle::new(info, next_session_id(), token.clone());
+        for _ in 0..COMMAND_QUEUE {
+            assert!(handle.send(DeviceCommand::SetBrightness(50)));
+        }
+        assert!(!token.is_cancelled());
+        assert!(!handle.send(DeviceCommand::SetBrightness(50)));
+        assert!(token.is_cancelled());
+        assert!(!handle.send(DeviceCommand::SetBrightness(50)));
     }
 }

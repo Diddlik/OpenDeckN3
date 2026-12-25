@@ -80,5 +80,7 @@ Danach das Gerät einmal ab- und wieder anstecken.
 ## Fehlersuche
 
 - `RUST_LOG=n3_driver=trace opendeckn3d` zeigt jeden rohen Input-Code.
+- Das Deck zeigt die Seite, reagiert aber nicht: Im Log nach `timed out`, `does not take commands`, `hangs` und `asleep`
+  suchen. Nach einem Neustart der Desktop-App steht der vorige Lauf in `opendeckn3.prev.log`.
 - Wird das Gerät nicht gefunden: `lsusb | grep 5548`, udev-Regel prüfen, ggf. Hersteller-Software beenden.
 - Gerät ohne Seriennummer wird ignoriert (Log-Warnung) – bitte melden.

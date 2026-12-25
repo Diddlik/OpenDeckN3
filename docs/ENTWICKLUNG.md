@@ -72,7 +72,7 @@ Das Tag muss bereits existieren; der Workflow baut genau diesen Stand und erstel
 Ein lokal gepushtes Tag `v*` funktioniert ebenso. Jedes Release enthält `SHA256SUMS.txt` – daran prüft der Auto-Updater der App
 den Installer, bevor er ihn startet. Fertige Versionen: [Releases](https://github.com/Diddlik/OpenDeckN3/releases).
 
-Hinweise: Profile und Log (`opendeckn3.log`) liegen in `%APPDATA%\opendeckn3`. Das Beispiel-Plugin braucht Node.js ≥ 22.
+Hinweise: Profile und Log (`opendeckn3.log`, vom vorigen Start `opendeckn3.prev.log`) liegen in `%APPDATA%\opendeckn3`. Das Beispiel-Plugin braucht Node.js ≥ 22.
 Die Hersteller-Software des N3 sollte nicht gleichzeitig laufen. Ein zweiter Start holt nur das vorhandene Fenster nach vorn.
 Benötigt die WebView2-Laufzeit (in Windows 10/11 enthalten, der Installer lädt sie sonst nach).
 

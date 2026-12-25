@@ -12,6 +12,8 @@ use crate::models::TREASLIN_N3;
 pub const VIRTUAL_DEVICE_ID: &str = "virtual-n3";
 
 pub async fn run_virtual_device(events: mpsc::Sender<DeviceEvent>, token: CancellationToken) {
+    let session = n3_core::next_session_id();
+    let token = token.child_token();
     let info = DeviceInfo {
         id: VIRTUAL_DEVICE_ID.to_owned(),
         name: format!("{} (virtuell)", TREASLIN_N3.name),
@@ -23,12 +25,8 @@ pub async fn run_virtual_device(events: mpsc::Sender<DeviceEvent>, token: Cancel
         layout: TREASLIN_N3.layout.clone(),
     };
 
-    let (command_tx, mut command_rx) = mpsc::channel(64);
-    if events
-        .send(DeviceEvent::Connected(DeviceHandle::new(info, command_tx)))
-        .await
-        .is_err()
-    {
+    let (handle, mut command_rx) = DeviceHandle::new(info, session, token.clone());
+    if events.send(DeviceEvent::Connected(handle)).await.is_err() {
         return;
     }
 
@@ -48,6 +46,7 @@ pub async fn run_virtual_device(events: mpsc::Sender<DeviceEvent>, token: Cancel
     events
         .send(DeviceEvent::Disconnected {
             device: VIRTUAL_DEVICE_ID.to_owned(),
+            session,
         })
         .await
         .ok();
